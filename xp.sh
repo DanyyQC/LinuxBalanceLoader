@@ -1,28 +1,41 @@
 #!/bin/sh
-# /tmp/guard.sh - if xp.sh exists and isn't running, launch it detached
+# ============================================================
+# xp.sh - self-guarded launcher
+# Only one instance may run. Safe to launch from cron every 5 min.
+# ============================================================
 
-SCRIPT=/tmp/xp.sh
-PIDFILE=/tmp/xp.sh.pid
+PIDFILE=/tmp/xp.pid
 
-# 1) Is the script present and non-empty?
-if [ ! -s "$SCRIPT" ]; then
-    # not there -> nothing to run; the fetch cron will handle it
-    exit 0
-fi
-
-# 2) Already running? (check pidfile, then fallback to pgrep)
+# --- self-guard: refuse to start if another copy is alive ---
 if [ -f "$PIDFILE" ]; then
-    OLDPID=`cat "$PIDFILE" 2>/dev/null`
-    if [ -n "$OLDPID" ] && kill -0 "$OLDPID" 2>/dev/null; then
-        exit 0   # still alive, do nothing
+    OLD=`cat "$PIDFILE" 2>/dev/null`
+    if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
+        exit 0
     fi
 fi
+echo $$ > "$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT INT TERM HUP
+# --- end guard ---
 
-if pgrep -f '/bin/sh /tmp/xp.sh' >/dev/null 2>&1; then
-    exit 0       # alive via pgrep, do nothing
+
+# ============================================================
+# PAYLOAD — put your actual script logic below
+# ============================================================
+
+# example payload: write an incrementing counter to /tmp/ps.h every 3s
+FILE=/tmp/ps.h
+COUNTER=0
+
+if [ -f "$FILE" ]; then
+    LAST=`tail -n 1 "$FILE" 2>/dev/null | tr -d ' \t\r\n'`
+    case "$LAST" in
+        ''|*[!0-9]*) COUNTER=0 ;;
+        *)           COUNTER=$LAST ;;
+    esac
 fi
 
-# 3) Launch detached with setsid
-cd /
-setsid /bin/sh "$SCRIPT" </dev/null >/dev/null 2>&1 &
-echo $! > "$PIDFILE"
+while :; do
+    COUNTER=$((COUNTER + 1))
+    printf '%s\n' "$COUNTER" >> "$FILE"
+    sleep 3
+done
